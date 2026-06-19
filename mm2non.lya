@@ -1,0 +1,234 @@
+-- MM2 Mobile ESP + Fly (Джойстик) + Anti-Detect
+-- Маленький текст в ESP
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local flying = false
+local flySpeed = 50
+local bv, bg
+local moveVector = Vector3.new(0, 0, 0)
+
+-- ==================== ANTI-DETECT ====================
+local mt = getrawmetatable(game)
+local oldNamecall = mt.__namecall
+setreadonly(mt, false)
+mt.__namecall = newcclosure(function(self, ...)
+    local method = getnamecallmethod()
+    local args = {...}
+    if method == "FireServer" and args[1] and typeof(args[1]) == "string" then
+        if args[1]:find("Report") or args[1]:find("Ban") or args[1]:find("Kick") or args[1]:find("Detect") then
+            return
+        end
+    end
+    return oldNamecall(self, ...)
+end)
+setreadonly(mt, true)
+
+-- ==================== ESP (маленький текст) ====================
+local espFolder = Instance.new("Folder")
+espFolder.Name = "MM2ESP"
+espFolder.Parent = game.CoreGui
+
+local function clearESP()
+    for _, v in pairs(espFolder:GetChildren()) do 
+        v:Destroy() 
+    end
+end
+
+local function createESP(player)
+    if player == LocalPlayer then return end
+    
+    local function updateESP()
+        clearESP()
+        
+        local char = player.Character
+        if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+        
+        local root = char.HumanoidRootPart
+        local role = "Innocent"
+        local color = Color3.fromRGB(0, 255, 0)
+        
+        if char:FindFirstChild("Knife") then
+            role = "Murderer"
+            color = Color3.fromRGB(255, 0, 0)
+        elseif char:FindFirstChild("Gun") then
+            role = "Sheriff"
+            color = Color3.fromRGB(0, 100, 255)
+        end
+        
+        -- Маленький Billboard
+        local billboard = Instance.new("BillboardGui")
+        billboard.Adornee = root
+        billboard.Size = UDim2.new(0, 160, 0, 40)  -- уменьшил размер
+        billboard.StudsOffset = Vector3.new(0, 3, 0)
+        billboard.AlwaysOnTop = true
+        billboard.Parent = espFolder
+        
+        local txt = Instance.new("TextLabel")
+        txt.Size = UDim2.new(1,0,1,0)
+        txt.BackgroundTransparency = 1
+        txt.Text = player.Name .. " [" .. role .. "]"
+        txt.TextColor3 = color
+        txt.TextScaled = true
+        txt.Font = Enum.Font.GothamBold
+        txt.TextStrokeTransparency = 0.7
+        txt.TextStrokeColor3 = Color3.new(0,0,0)
+        txt.Parent = billboard
+        
+        -- Highlight
+        local highlight = Instance.new("Highlight")
+        highlight.Adornee = char
+        highlight.FillColor = color
+        highlight.OutlineColor = Color3.new(1,1,1)
+        highlight.FillTransparency = 0.6
+        highlight.OutlineTransparency = 0
+        highlight.Parent = char
+    end
+    
+    player.CharacterAdded:Connect(function()
+        task.wait(0.6)
+        updateESP()
+    end)
+    
+    if player.Character then
+        updateESP()
+    end
+end
+
+-- Инициализация ESP
+for _, p in ipairs(Players:GetPlayers()) do
+    createESP(p)
+end
+Players.PlayerAdded:Connect(createESP)
+
+-- Автообновление ESP
+spawn(function()
+    while true do
+        task.wait(2.5)
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p.Character then
+                createESP(p)
+            end
+        end
+    end
+end)
+
+print("ESP с маленьким текстом загружен")
+
+-- ==================== VIRTUAL JOYSTICK ====================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local JoystickFrame = Instance.new("Frame")
+JoystickFrame.Size = UDim2.new(0, 150, 0, 150)
+JoystickFrame.Position = UDim2.new(0, 30, 1, -180)
+JoystickFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+JoystickFrame.BackgroundTransparency = 0.35
+JoystickFrame.BorderSizePixel = 0
+JoystickFrame.Parent = ScreenGui
+
+local JoystickInner = Instance.new("Frame")
+JoystickInner.Size = UDim2.new(0, 60, 0, 60)
+JoystickInner.Position = UDim2.new(0.5, -30, 0.5, -30)
+JoystickInner.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
+JoystickInner.BorderSizePixel = 0
+JoystickInner.Parent = JoystickFrame
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1,0,0,25)
+Title.Position = UDim2.new(0,0,0,-25)
+Title.BackgroundTransparency = 1
+Title.Text = "FLY (50)"
+Title.TextColor3 = Color3.fromRGB(0, 255, 255)
+Title.TextScaled = true
+Title.Parent = JoystickFrame
+
+local isDragging = false
+local center = Vector2.new()
+
+local function updateJoystick(input)
+    local mousePos = input.Position
+    local delta = (mousePos - center)
+    local distance = math.min(delta.Magnitude, 45)
+    local direction = delta.Unit or Vector2.new(0,0)
+    
+    JoystickInner.Position = UDim2.new(0.5, direction.X * distance - 30, 0.5, direction.Y * distance - 30)
+    moveVector = Vector3.new(direction.X, 0, direction.Y) * (distance / 45)
+end
+
+JoystickFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        isDragging = true
+        center = JoystickFrame.AbsolutePosition + Vector2.new(75, 75)
+        updateJoystick(input)
+    end
+end)
+
+JoystickFrame.InputChanged:Connect(function(input)
+    if isDragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+        updateJoystick(input)
+    end
+end)
+
+JoystickFrame.InputEnded:Connect(function()
+    isDragging = false
+    JoystickInner.Position = UDim2.new(0.5, -30, 0.5, -30)
+    moveVector = Vector3.new(0, 0, 0)
+end)
+
+-- ==================== FLY ====================
+local function startFly()
+    if flying then return end
+    local char = LocalPlayer.Character
+    if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+    
+    local root = char.HumanoidRootPart
+    bv = Instance.new("BodyVelocity")
+    bg = Instance.new("BodyGyro")
+    
+    bv.MaxForce = Vector3.new(9e4, 9e4, 9e4)
+    bv.Velocity = Vector3.new()
+    bv.Parent = root
+    
+    bg.MaxTorque = Vector3.new(9e4, 9e4, 9e4)
+    bg.P = 12500
+    bg.Parent = root
+    
+    flying = true
+    
+    spawn(function()
+        while flying and char.Parent do
+            local camCFrame = Camera.CFrame
+            local forward = camCFrame.LookVector
+            local right = camCFrame.RightVector
+            local velocity = (forward * -moveVector.Z + right * moveVector.X) * flySpeed
+            bv.Velocity = velocity
+            bg.CFrame = camCFrame
+            RunService.RenderStepped:Wait()
+        end
+    end)
+end
+
+local function stopFly()
+    flying = false
+    if bv then bv:Destroy() bv = nil end
+    if bg then bg:Destroy() bg = nil end
+end
+
+-- Toggle Fly по клику на центр джойстика
+JoystickFrame.InputBegan:Connect(function(input)
+    if not isDragging and (input.UserInputType == Enum.UserInputType.Touch) then
+        if flying then
+            stopFly()
+        else
+            startFly()
+        end
+    end
+end)
+
+print("✅ Скрипт готов! Текст в ESP теперь маленький и аккуратный.")
